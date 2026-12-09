@@ -1,0 +1,27 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Swap to Postgres by pointing at the db service instead - the schema
+      # (SQLAlchemy models in app/db/models.py) is dialect-agnostic.
+      APP_DATABASE_URL: sqlite:////data/promotion_engine.db
+    volumes:
+      - engine-data:/data
+
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: promo
+      POSTGRES_PASSWORD: promo
+      POSTGRES_DB: promotion_engine
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  engine-data:
+  postgres-data:

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>P3 Promotion Engine — Intelligence Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --border: #2a2e38; --text: #e7e9ee;
+    --muted: #8b90a0; --accent: #5b8cff; --good: #3fd17a; --bad: #ff5d6c; --warn: #f5b942;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  }
+  header { padding: 20px 28px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  main { padding: 24px 28px; display: grid; gap: 20px; }
+  section {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px;
+  }
+  section h2 { margin: 0 0 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  section h2 .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #262b36; color: var(--muted);
+  }
+  .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .controls input, .controls select, .controls button {
+    background: #0f1115; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px;
+  }
+  .controls button { background: var(--accent); border: none; cursor: pointer; color: #fff; }
+  .controls button:hover { opacity: 0.9; }
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .metric { background: #0f1115; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .metric .value { font-size: 22px; font-weight: 600; }
+  .metric .label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; }
+  .sev-HIGH { color: var(--bad); }
+  .sev-MEDIUM { color: var(--warn); }
+  .sev-LOW, .sev-INFO { color: var(--muted); }
+  .pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
+  .ev-PROVEN { color: var(--bad); border-color: var(--bad); }
+  .ev-OBSERVED { color: var(--warn); border-color: var(--warn); }
+  .ev-POTENTIAL { color: var(--muted); }
+  pre {
+    background: #0f1115; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-size: 12px; overflow: auto; max-height: 320px; margin: 0;
+  }
+  .empty { color: var(--muted); font-size: 13px; padding: 10px 0; }
+  .err { color: var(--bad); font-size: 13px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>P3 — Promotion &amp; Pricing Engine: Intelligence Dashboard</h1>
+  <p>Read-only view over the engine's real JSON APIs. No numbers on this page are fabricated — every value shown is a live API response, or an explicit error/empty state if the data isn't available yet.</p>
+</header>
+
+<main>
+  <section>
+    <h2>API base <span class="badge">editable</span></h2>
+    <div class="controls">
+      <input id="apiBase" type="text" value="" placeholder="e.g. http://localhost:8000" style="min-width:260px">
+      <button onclick="refreshAll()">Refresh all</button>
+      <span id="globalStatus" class="empty"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Optimizer Diagnostics <span class="badge">Feature D — fleet aggregate</span></h2>
+    <div id="metricsBox" class="metrics-grid"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section>
+    <h2>Promotion Conflict Analyzer <span class="badge">Feature A</span></h2>
+    <div class="controls">
+      <select id="conflictSource">
+        <option value="published">published rule set</option>
+        <option value="draft">draft rules</option>
+      </select>
+      <button onclick="loadConflicts()">Analyze</button>
+    </div>
+    <div id="conflictsBox"><div class="empty">Click Analyze to run the conflict analyzer.</div></div>
+  </section>
+
+  <section>
+    <h2>Counterfactual Explanation <span class="badge">Feature B</span></h2>
+    <div class="controls">
+      <input id="quoteIdInput" type="number" placeholder="quote id" style="width:120px">
+      <button onclick="loadCounterfactual()">Explain</button>
+    </div>
+    <div id="counterfactualBox"><div class="empty">Enter a real (non-preview) quote id and click Explain.</div></div>
+  </section>
+
+  <section>
+    <h2>Promotion Impact Simulator <span class="badge">Feature C</span></h2>
+    <div class="controls">
+      <input id="draftCodesInput" type="text" placeholder="draft rule codes, comma-separated (blank = all drafts)" style="min-width:320px">
+      <button onclick="loadSimulation()">Simulate</button>
+    </div>
+    <div id="simulationBox"><div class="empty">Click Simulate to compare draft vs. published against historical carts.</div></div>
+  </section>
+</main>
+
+<script>
+function apiBase() {
+  const v = document.getElementById('apiBase').value.trim();
+  return v || window.location.origin;
+}
+
+async function getJSON(path, opts) {
+  const resp = await fetch(apiBase() + path, opts);
+  const text = await resp.text();
+  let body;
+  try { body = JSON.parse(text); } catch (e) { body = text; }
+  if (!resp.ok) {
+    const detail = (body && body.detail) ? body.detail : JSON.stringify(body);
+    throw new Error(`HTTP ${resp.status}: ${detail}`);
+  }
+  return body;
+}
+
+function metricCard(value, label) {
+  return `<div class="metric"><div class="value">${value}</div><div class="label">${label}</div></div>`;
+}
+
+async function loadMetrics() {
+  const box = document.getElementById('metricsBox');
+  box.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const m = await getJSON('/admin/promotions/optimizer-metrics');
+    if (m.quotes_analyzed === 0) {
+      box.innerHTML = '<div class="empty">No real quotes have been created yet — nothing to aggregate.</div>';
+      return;
+    }
+    box.innerHTML = [
+      metricCard(m.quotes_analyzed, 'quotes analyzed'),
+      metricCard(m.avg_duration_ms.toFixed(2) + ' ms', 'avg search duration'),
+      metricCard((m.p95_duration_ms ?? 0).toFixed(2) + ' ms', 'p95 search duration'),
+      metricCard(m.avg_nodes_explored.toFixed(1), 'avg nodes explored'),
+      metricCard(m.avg_pruning_percentage.toFixed(1) + '%', 'avg branches pruned'),
+      metricCard((m.optimal_proven_rate * 100).toFixed(1) + '%', 'optimality proven'),
+      metricCard(m.budget_exhausted_count, 'budget-exhausted quotes'),
+    ].join('');
+  } catch (e) {
+    box.innerHTML = `<div class="err">${e.message}</div>`;
+  }
+}
+
+async function loadConflicts() {
+  const box = document.getElementById('conflictsBox');
+  const source = document.getElementById('conflictSource').value;
+  box.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const report = await getJSON(`/admin/promotions/conflicts?source=${source}`);
+    if (report.findings.length === 0) {
+      box.innerHTML = '<div class="empty">No conflicts found for this rule set.</div>';
+      return;
+    }
+    const rows = report.findings.map(f => `
+      <tr>
+        <td class="sev-${f.severity}">${f.severity}</td>
+        <td>${f.type}</td>
+        <td><span class="pill ev-${f.evidence}">${f.evidence}</span></td>
+        <td>${f.rule_a}${f.rule_b ? ' / ' + f.rule_b : ''}</td>
+        <td>${f.explanation}</td>
+      </tr>`).join('');
+    box.innerHTML = `<table><thead><tr>
+        <th>Severity</th><th>Type</th><th>Evidence</th><th>Rules</th><th>Explanation</th>
+      </tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (e) {
+    box.innerHTML = `<div class="err">${e.message}</div>`;
+  }
+}
+
+async function loadCounterfactual() {
+  const box = document.getElementById('counterfactualBox');
+  const id = document.getElementById('quoteIdInput').value;
+  if (!id) { box.innerHTML = '<div class="err">Enter a quote id first.</div>'; return; }
+  box.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const cf = await getJSON(`/quotes/${id}/counterfactual`);
+    box.innerHTML = `
+      <div class="metrics-grid">
+        ${metricCard(cf.selected_total_minor, 'selected total (minor units)')}
+        ${metricCard(cf.alternative_total_minor ?? '—', 'alternative total (minor units)')}
+        ${metricCard(cf.additional_saving_minor ?? '—', 'alt. costs this much more')}
+        ${metricCard(cf.search_exhaustive ? 'yes' : 'no (budget-bounded)', 'search proved optimal')}
+      </div>
+      <p><b>Selected:</b> ${cf.selected_rules.join(', ') || '(none)'}</p>
+      <p><b>Alternative:</b> ${cf.alternative_rules ? cf.alternative_rules.join(', ') : '(no distinct alternative found)'}</p>
+      <p>${cf.explanation}</p>`;
+  } catch (e) {
+    box.innerHTML = `<div class="err">${e.message}</div>`;
+  }
+}
+
+async function loadSimulation() {
+  const box = document.getElementById('simulationBox');
+  const raw = document.getElementById('draftCodesInput').value.trim();
+  const draft_rule_codes = raw ? raw.split(',').map(s => s.trim()).filter(Boolean) : null;
+  box.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const sim = await getJSON('/admin/promotions/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ draft_rule_codes, offset: 0, limit: 200 }),
+    });
+    if (sim.carts_evaluated === 0) {
+      box.innerHTML = '<div class="empty">No historical (non-preview) quotes exist yet to simulate against.</div>';
+      return;
+    }
+    box.innerHTML = `
+      <div class="metrics-grid">
+        ${metricCard(sim.carts_evaluated, 'carts evaluated')}
+        ${metricCard(sim.carts_changed, 'carts with a price change')}
+        ${metricCard(sim.customers_affected, 'customers affected')}
+        ${metricCard(sim.original_discount_minor, 'original discount (minor units)')}
+        ${metricCard(sim.simulated_discount_minor, 'simulated discount (minor units)')}
+        ${metricCard(sim.margin_impact_available ? sim.margin_impact_minor : 'unavailable (no cost data)', 'margin impact (minor units)')}
+      </div>
+      <div class="two-col" style="margin-top:14px">
+        <div>
+          <p><b>Newly applied rules:</b> ${sim.newly_applied_rules.join(', ') || '(none)'}</p>
+          <p><b>No longer applied rules:</b> ${sim.no_longer_applied_rules.join(', ') || '(none)'}</p>
+        </div>
+        <div>
+          <p><b>Price change distribution</b></p>
+          <pre>${JSON.stringify(sim.price_change_distribution, null, 2)}</pre>
+        </div>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="err">${e.message}</div>`;
+  }
+}
+
+function refreshAll() {
+  loadMetrics();
+}
+
+refreshAll();
+</script>
+</body>
+</html>
